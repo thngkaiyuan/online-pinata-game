@@ -63,6 +63,10 @@ export class FiestaAudio {
     this.intensity = 0; // 0..1 rises as piñata cracks
     this.fever = false;
 
+    // iOS/iPadOS playback-channel helper (bypasses Control Center Silent Bell)
+    this._silentAudioEl = null;
+    this._silentWavUrl = null;
+
     // Lookahead scheduler state
     this._timerId = null;
     this._nextStepTime = 0;
@@ -70,12 +74,94 @@ export class FiestaAudio {
     this._phrase = 0;
     this._lastBeatTime = 0;
     this._bpm = 126;
+
+    // Recover cleanly when returning from background / screen lock on iPad/iPhone
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          if (this._silentAudioEl && !this._silentAudioEl.paused) {
+            this._silentAudioEl.pause();
+          }
+        } else if (this.ctx && this.ctx.state !== 'running') {
+          this.ctx.resume().catch(() => {});
+        }
+      });
+    }
+  }
+
+  _buildSilentWavUrl() {
+    if (this._silentWavUrl) return this._silentWavUrl;
+    // Valid 0.05s 22050Hz 16-bit mono PCM silent WAV (universally accepted by iOS CoreAudio)
+    const sampleRate = 22050;
+    const numSamples = 1102;
+    const dataSize = numSamples * 2;
+    const buf = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buf);
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);       // PCM chunk size
+    view.setUint16(20, 1, true);        // PCM format
+    view.setUint16(22, 1, true);        // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);        // block align
+    view.setUint16(34, 16, true);       // bits per sample
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+    // Remaining bytes are already 0 (digital silence)
+    const blob = new Blob([buf], { type: 'audio/wav' });
+    this._silentWavUrl = URL.createObjectURL(blob);
+    return this._silentWavUrl;
+  }
+
+  _activatePlaybackAudioSession() {
+    // 1. Official Safari 16.4+ / iPadOS 17+ AudioSession API:
+    //    Switches Web Audio from 'ambient' (muted by Silent Bell) to 'playback' (like YouTube/games)
+    try {
+      if (typeof navigator !== 'undefined' && 'audioSession' in navigator && navigator.audioSession) {
+        if (navigator.audioSession.type !== 'playback') {
+          navigator.audioSession.type = 'playback';
+        }
+      }
+    } catch {
+      // Ignore on browsers that don't expose writable audioSession
+    }
+
+    // 2. HTML5 <audio> silent unlock fallback for iPadOS / iOS WebKit:
+    //    Ensures CoreAudio routes Web Audio through the media playback channel even if Silent Mode is ON
+    try {
+      if (!this._silentAudioEl) {
+        const el = document.createElement('audio');
+        el.setAttribute('playsinline', '');
+        el.setAttribute('webkit-playsinline', '');
+        el.playsInline = true;
+        el.preload = 'auto';
+        // Only loop continuously on older iOS/iPadOS that lack navigator.audioSession
+        const hasAudioSessionApi = typeof navigator !== 'undefined' && 'audioSession' in navigator;
+        el.loop = !hasAudioSessionApi;
+        el.src = this._buildSilentWavUrl();
+        this._silentAudioEl = el;
+      }
+      if ((this.musicEnabled || this.sfxEnabled) && this._silentAudioEl.paused) {
+        const p = this._silentAudioEl.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch {
+      // Ignore if autoplay blocked before gesture
+    }
   }
 
   /**
-   * Call synchronously inside a user tap/click handler to unlock iOS Web Audio.
+   * Call synchronously inside a user tap/touch/click handler to unlock iOS/iPadOS Web Audio.
    */
   unlock() {
+    this._activatePlaybackAudioSession();
+
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return false;
@@ -83,41 +169,57 @@ export class FiestaAudio {
 
       // Master compressor prevents distortion when kids mash multi-touch
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -14;
+      comp.threshold.value = -12;
       comp.knee.value = 18;
-      comp.ratio.value = 6;
+      comp.ratio.value = 5;
       comp.attack.value = 0.004;
       comp.release.value = 0.12;
 
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.88;
+      this.master.gain.value = 0.95;
       this.master.connect(comp);
       comp.connect(this.ctx.destination);
 
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = this.musicEnabled ? 0.36 : 0;
+      this.musicGain.gain.value = this.musicEnabled ? 0.48 : 0;
       this.musicGain.connect(this.master);
 
       this.sfxGain = this.ctx.createGain();
-      this.sfxGain.gain.value = this.sfxEnabled ? 0.85 : 0;
+      this.sfxGain.gain.value = this.sfxEnabled ? 0.95 : 0;
       this.sfxGain.connect(this.master);
 
       this._createNoiseBuffer();
+
+      // Keep scheduler cleanly aligned whenever iOS transitions out of 'interrupted' / 'suspended'
+      this.ctx.onstatechange = () => {
+        if (this.ctx && this.ctx.state === 'running') {
+          this.unlocked = true;
+          const now = this.ctx.currentTime;
+          if (this._nextStepTime < now - 0.05 || this._nextStepTime > now + 1.0) {
+            this._nextStepTime = now + 0.04;
+            this._lastBeatTime = this._nextStepTime;
+          }
+        }
+      };
     }
 
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    // CRITICAL for iPadOS/iOS: check !== 'running' (handles BOTH 'suspended' AND iOS 'interrupted'!)
+    if (this.ctx.state !== 'running') {
+      const res = this.ctx.resume();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
     }
 
-    // Play 1-sample silent buffer to guarantee iOS Safari unlocks hardware audio
-    if (!this.unlocked && this.ctx) {
+    // Play 1-sample silent buffer whenever not yet running to kick WebKit hardware audio awake
+    if (this.ctx && (!this.unlocked || this.ctx.state !== 'running')) {
       try {
         const buf = this.ctx.createBuffer(1, 1, 22050);
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
         src.connect(this.ctx.destination);
         src.start(0);
-        this.unlocked = true;
+        if (this.ctx.state === 'running') {
+          this.unlocked = true;
+        }
       } catch {
         // Ignore if not yet ready
       }
@@ -142,10 +244,13 @@ export class FiestaAudio {
     if (this.musicGain && this.ctx) {
       const now = this.ctx.currentTime;
       this.musicGain.gain.cancelScheduledValues(now);
-      this.musicGain.gain.setTargetAtTime(this.musicEnabled ? 0.36 : 0, now, 0.05);
+      this.musicGain.gain.setTargetAtTime(this.musicEnabled ? 0.48 : 0, now, 0.05);
     }
-    if (this.musicEnabled && !this.isPlayingMusic && this.unlocked) {
+    if (this.musicEnabled && !this.isPlayingMusic && this.ctx) {
       this.startMusic();
+    }
+    if (!this.musicEnabled && !this.sfxEnabled && this._silentAudioEl && !this._silentAudioEl.paused) {
+      this._silentAudioEl.pause();
     }
   }
 
@@ -154,7 +259,10 @@ export class FiestaAudio {
     if (this.sfxGain && this.ctx) {
       const now = this.ctx.currentTime;
       this.sfxGain.gain.cancelScheduledValues(now);
-      this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? 0.85 : 0, now, 0.03);
+      this.sfxGain.gain.setTargetAtTime(this.sfxEnabled ? 0.95 : 0, now, 0.03);
+    }
+    if (!this.musicEnabled && !this.sfxEnabled && this._silentAudioEl && !this._silentAudioEl.paused) {
+      this._silentAudioEl.pause();
     }
   }
 
@@ -198,10 +306,18 @@ export class FiestaAudio {
 
   _scheduleLoop() {
     if (!this.ctx || !this.isPlayingMusic) return;
-    if (this.ctx.state === 'suspended') return;
+    // Handle both 'suspended' and iPadOS/iOS 'interrupted' states
+    if (this.ctx.state !== 'running') return;
+
+    const now = this.ctx.currentTime;
+    // If audio resumed after an iOS alert/lock interruption, snap cleanly to now
+    if (this._nextStepTime < now - 0.12) {
+      this._nextStepTime = now + 0.04;
+      this._lastBeatTime = this._nextStepTime;
+    }
 
     const lookAhead = 0.14;
-    while (this._nextStepTime < this.ctx.currentTime + lookAhead) {
+    while (this._nextStepTime < now + lookAhead) {
       this._scheduleStep(this._stepIndex, this._nextStepTime);
 
       const targetBpm = this.fever ? 148 : 124 + this.intensity * 16;

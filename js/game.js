@@ -2,7 +2,7 @@
 // Piñata Party! — Main Game Controller, Canvas Renderer & Dual-Mode Engine
 // ==========================================================================
 
-import { FiestaAudio } from './audio.js';
+import { FiestaAudio } from './audio.js?v=2';
 import { MotionController } from './motion.js';
 import {
   PINATA_DEFS,
@@ -417,6 +417,17 @@ class PinataPartyGame {
     // Prevent iOS Safari gesture pinch zoom inside game stage
     this.canvas.addEventListener('gesturestart', (e) => e.preventDefault());
 
+    // Gold-standard iOS/iPadOS touch recovery: resume Web Audio if a system dialog
+    // (like Motion permission) or app switch put AudioContext into 'interrupted' state
+    const recoverAudio = () => {
+      if (!this.started) return;
+      if (!this.audio.ctx || this.audio.ctx.state !== 'running') {
+        this._ensureAudio();
+      }
+    };
+    window.addEventListener('touchstart', recoverAudio, { passive: true, capture: true });
+    window.addEventListener('touchend', recoverAudio, { passive: true, capture: true });
+
     // Keyboard support for desktop players
     window.addEventListener('keydown', (e) => {
       if (!this.started) return;
@@ -449,7 +460,10 @@ class PinataPartyGame {
     this.audio.playUiTap();
 
     // 2. Request iOS Motion/Orientation synchronously in gesture!
-    this.motion.requestPermissionFromGesture();
+    //    Re-unlock audio once the iOS system permission sheet closes (dialogs can interrupt WebKit audio)
+    this.motion.requestPermissionFromGesture().finally(() => {
+      this._ensureAudio();
+    });
 
     // 3. Hide welcome & start mode!
     this.started = true;
