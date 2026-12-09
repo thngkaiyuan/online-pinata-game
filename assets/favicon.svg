@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#38B6FF"/>
+      <stop offset="100%" stop-color="#FFE066"/>
+    </linearGradient>
+    <clipPath id="starClip">
+      <circle cx="64" cy="68" r="34"/>
+    </clipPath>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- Rope -->
+  <line x1="64" y1="0" x2="64" y2="26" stroke="#8D5524" stroke-width="5" stroke-linecap="round"/>
+  <!-- 5 Colorful Piñata Spikes -->
+  <polygon points="64,12 52,44 76,44" fill="#FF3E8A" stroke="#3A1C10" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="116,52 84,54 90,78" fill="#FFB703" stroke="#3A1C10" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="96,114 70,92 90,78" fill="#70E000" stroke="#3A1C10" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="32,114 38,78 58,92" fill="#8338EC" stroke="#3A1C10" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="12,52 38,78 44,54" fill="#00BBF9" stroke="#3A1C10" stroke-width="3" stroke-linejoin="round"/>
+  <!-- Striped Center Sphere -->
+  <g clip-path="url(#starClip)">
+    <rect x="28" y="34" width="72" height="14" fill="#FF3E8A"/>
+    <rect x="28" y="48" width="72" height="14" fill="#FFB703"/>
+    <rect x="28" y="62" width="72" height="14" fill="#00BBF9"/>
+    <rect x="28" y="76" width="72" height="14" fill="#70E000"/>
+    <rect x="28" y="90" width="72" height="14" fill="#8338EC"/>
+  </g>
+  <circle cx="64" cy="68" r="34" fill="none" stroke="#3A1C10" stroke-width="3.5"/>
+  <!-- Cute Googly Eyes & Smile -->
+  <circle cx="53" cy="63" r="7.5" fill="#FFF" stroke="#3A1C10" stroke-width="2.5"/>
+  <circle cx="54" cy="63" r="3.8" fill="#2B1510"/>
+  <circle cx="52.5" cy="61" r="1.5" fill="#FFF"/>
+  <circle cx="75" cy="63" r="7.5" fill="#FFF" stroke="#3A1C10" stroke-width="2.5"/>
+  <circle cx="76" cy="63" r="3.8" fill="#2B1510"/>
+  <circle cx="74.5" cy="61" r="1.5" fill="#FFF"/>
+  <path d="M55 76 Q64 86 73 76" fill="none" stroke="#3A1C10" stroke-width="3.2" stroke-linecap="round"/>
+</svg>

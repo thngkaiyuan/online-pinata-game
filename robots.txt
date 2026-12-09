@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://thngkaiyuan.github.io/online-pinata-game/sitemap.xml

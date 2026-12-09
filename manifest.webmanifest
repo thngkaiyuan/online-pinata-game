@@ -1,0 +1,25 @@
+{
+  "name": "Piñata Party — Online Piñata Game",
+  "short_name": "Piñata Party",
+  "description": "Free interactive online piñata game for kids, iPad, iPhone, and desktop with fiesta music, tilt & shake motion controls, and surprise toys!",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#56CCF2",
+  "theme_color": "#FF6B35",
+  "categories": ["games", "kids", "entertainment"],
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
