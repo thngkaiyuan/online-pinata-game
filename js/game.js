@@ -2,8 +2,8 @@
 // Piñata Party! — Main Game Controller, Canvas Renderer & Dual-Mode Engine
 // ==========================================================================
 
-import { FiestaAudio } from './audio.js?v=3';
-import { MotionController } from './motion.js';
+import { FiestaAudio } from './audio.js?v=4';
+import { MotionController } from './motion.js?v=4';
 import {
   PINATA_DEFS,
   TOYS,
@@ -13,9 +13,9 @@ import {
   drawMiniStar,
   drawCactusGuard,
   drawToyIcon,
-} from './pinatas.js?v=3';
-import { PendulumPinata, ParticleSystem, drawCandy } from './physics.js';
-import { loadSave, writeSave } from './storage.js?v=3';
+} from './pinatas.js?v=4';
+import { PendulumPinata, ParticleSystem, drawCandy } from './physics.js?v=4';
+import { loadSave, writeSave } from './storage.js?v=4';
 
 const COMIC_WORDS_NORMAL = ['WHACK!', 'POW!', 'BONK!', 'POP!', 'BOP!', 'ZAP!'];
 const COMIC_WORDS_CRIT = ['SUPER!', 'MEGA!', '¡OLÉ!', 'FIESTA!', 'BOOM!', 'CRIT!'];
@@ -1826,3 +1826,12 @@ class PinataPartyGame {
 window.addEventListener('DOMContentLoaded', () => {
   window.__pinataGame = new PinataPartyGame();
 });
+
+// Register Offline PWA Service Worker
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Ignore if running in unsupported context
+    });
+  });
+}
