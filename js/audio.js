@@ -807,4 +807,29 @@ export class FiestaAudio {
       osc.stop(start + 0.37);
     });
   }
+
+  playCactusBonk() {
+    if (!this.sfxEnabled || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    // Funny cartoon descending "twang-womp!" when smacking a spiky cactus guard
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, t);
+    osc.frequency.exponentialRampToValueAtTime(115, t + 0.24);
+
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(1100, t);
+    filt.frequency.exponentialRampToValueAtTime(280, t + 0.24);
+
+    gain.gain.setValueAtTime(0.32, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+
+    osc.connect(filt);
+    filt.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(t);
+    osc.stop(t + 0.28);
+  }
 }

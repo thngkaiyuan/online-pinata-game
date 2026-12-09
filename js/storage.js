@@ -7,6 +7,8 @@ const DEFAULT_SAVE = {
   bestScore: 0,
   bestTime: null,
   bestCombo: 0,
+  challengeLevel: 1,
+  bestLevel: 1,
   toys: {}, // { toyId: count }
   musicOn: true,
   sfxOn: true,

@@ -1071,6 +1071,91 @@ export function drawMiniStar(ctx, cx, cy, outerR, fill, stroke = '#3A1C10') {
   ctx.restore();
 }
 
+// ---- Orbiting Spiky Cactus Guard (Challenge Mode Level 2+) ----
+export function drawCactusGuard(ctx, x, y, r, time, disabled = false) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (disabled) {
+    ctx.globalAlpha = 0.28;
+  }
+
+  // Danger aura pulse
+  if (!disabled) {
+    const pulse = 1 + Math.sin(time * 9) * 0.1;
+    ctx.fillStyle = 'rgba(255, 62, 85, 0.22)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.32 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sharp cartoon spikes radiating outward
+  const spikeCount = 10;
+  ctx.fillStyle = '#FFF3B0';
+  ctx.strokeStyle = '#3A1C10';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < spikeCount; i++) {
+    const a = (i * Math.PI * 2) / spikeCount + time * 1.2;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(-4, -r * 0.82);
+    ctx.lineTo(0, -r * 1.28);
+    ctx.lineTo(4, -r * 0.82);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Plump cactus body
+  ctx.fillStyle = '#2B9348';
+  ctx.strokeStyle = '#3A1C10';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Vertical cactus ribs
+  ctx.strokeStyle = '#1B6631';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 0.42, r * 0.84, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Tiny pink cactus flower on top
+  ctx.fillStyle = '#FF3E8A';
+  ctx.beginPath();
+  ctx.arc(0, -r * 0.84, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#3A1C10';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Cheeky grumpy eyes!
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(-6.5, -1, 4.5, 0, Math.PI * 2);
+  ctx.arc(6.5, -1, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#2B1510';
+  ctx.beginPath();
+  ctx.arc(-6, -1, 2.2, 0, Math.PI * 2);
+  ctx.arc(6, -1, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Angry eyebrows
+  ctx.strokeStyle = '#3A1C10';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-11, -7); ctx.lineTo(-3, -4);
+  ctx.moveTo(11, -7); ctx.lineTo(3, -4);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 // ---- 16 Crisp Vector Surprise Toy Renderers ----
 export function drawToyIcon(ctx, toyId, cx, cy, radius = 26) {
   ctx.save();

@@ -2,7 +2,7 @@
 // Piñata Party! — Main Game Controller, Canvas Renderer & Dual-Mode Engine
 // ==========================================================================
 
-import { FiestaAudio } from './audio.js?v=2';
+import { FiestaAudio } from './audio.js?v=3';
 import { MotionController } from './motion.js';
 import {
   PINATA_DEFS,
@@ -11,10 +11,11 @@ import {
   drawPinata,
   drawBatSwing,
   drawMiniStar,
+  drawCactusGuard,
   drawToyIcon,
-} from './pinatas.js';
+} from './pinatas.js?v=3';
 import { PendulumPinata, ParticleSystem, drawCandy } from './physics.js';
-import { loadSave, writeSave } from './storage.js';
+import { loadSave, writeSave } from './storage.js?v=3';
 
 const COMIC_WORDS_NORMAL = ['WHACK!', 'POW!', 'BONK!', 'POP!', 'BOP!', 'ZAP!'];
 const COMIC_WORDS_CRIT = ['SUPER!', 'MEGA!', '¡OLÉ!', 'FIESTA!', 'BOOM!', 'CRIT!'];
@@ -70,6 +71,14 @@ class PinataPartyGame {
 
     // Challenge Bullseye local coordinates on piñata
     this.bullseye = { x: 18, y: -10, radius: 26, pulse: 0 };
+
+    // Challenge Pro Mechanics (anti-multi-finger mash cooldown, progressive levels, orbiting cactus guards)
+    this.challengeLevel = Math.max(1, this.save.challengeLevel || 1);
+    this.swingCooldown = 0;
+    this.stunTimer = 0;
+    this.cactusAngle = 0;
+    this.cactusDir = 1;
+    this.ropeBobOffset = 0;
 
     // Challenge Candy Frenzy Basket
     this.basketX = 0;
@@ -142,6 +151,8 @@ class PinataPartyGame {
       btnModeLittle: document.getElementById('btn-mode-little'),
       btnModeChallenge: document.getElementById('btn-mode-challenge'),
 
+      statLevel: document.getElementById('stat-level'),
+      statLevelWrap: document.getElementById('stat-level-wrap'),
       statCandies: document.getElementById('stat-candies'),
       statScore: document.getElementById('stat-score'),
       statScoreWrap: document.getElementById('stat-score-wrap'),
@@ -392,7 +403,16 @@ class PinataPartyGame {
 
       // Swipe across hanging piñata = POWER SWIPE WHACK!
       if (this.phase === 'hanging' && !p.swipedHit && speed > 0.72) {
-        const hitR = PINATA_DEFS[this.pinataId].hitRadius * this.pinataScale * 1.15;
+        if (this.mode === 'challenge' && this.swingCooldown > 0) return;
+
+        // Check orbiting cactus guard collision first in Challenge Mode!
+        if (this.mode === 'challenge' && this._checkCactusHit(x, y)) {
+          p.swipedHit = true;
+          return;
+        }
+
+        const def = PINATA_DEFS[this.pinataId] || PINATA_DEFS.donkey;
+        const hitR = def.hitRadius * this.pinataScale * 1.15;
         const dToPinata = Math.hypot(x - this.pinataPos.x, y - this.pinataPos.y);
         if (dToPinata < hitR) {
           p.swipedHit = true;
@@ -549,7 +569,8 @@ class PinataPartyGame {
     }
 
     this.phase = 'hanging';
-    this.maxHp = this.mode === 'little' ? 110 : 240;
+    const lv = this.challengeLevel;
+    this.maxHp = this.mode === 'little' ? 110 : (280 + (lv - 1) * 65);
     this.hp = this.maxHp;
     this.damageStage = 0;
     this.roundScore = 0;
@@ -562,6 +583,12 @@ class PinataPartyGame {
     this.comboTimer = 0;
     this.feverCharge = 0;
     this.feverActiveTimer = 0;
+    this.swingCooldown = 0;
+    this.stunTimer = 0;
+    this.cactusAngle = Math.random() * Math.PI * 2;
+    this.cactusDir = Math.random() < 0.5 ? 1 : -1;
+    this.ropeBobOffset = 0;
+    this.bullseye.radius = this.mode === 'challenge' ? Math.max(19, 26 - (lv - 1) * 1.5) : 26;
     this.candyPopCounter = 0;
     this.roundToy = null;
     this.roundToyIsNew = false;
@@ -591,6 +618,50 @@ class PinataPartyGame {
     this.bullseye.pulse = 0;
   }
 
+  _getCactusGuards() {
+    if (this.mode !== 'challenge' || this.phase !== 'hanging' || this.challengeLevel < 2) {
+      return [];
+    }
+    const count = this.challengeLevel >= 4 ? 2 : 1;
+    const orbitR = 104 * this.pinataScale;
+    const guardR = 23 * this.pinataScale;
+    const guards = [];
+    for (let i = 0; i < count; i++) {
+      const a = this.cactusAngle + (i * Math.PI * 2) / count;
+      guards.push({
+        x: this.pinataPos.x + Math.cos(a) * orbitR,
+        y: this.pinataPos.y + Math.sin(a) * orbitR,
+        r: guardR,
+      });
+    }
+    return guards;
+  }
+
+  _checkCactusHit(x, y) {
+    if (this.feverActiveTimer > 0) return false;
+    const guards = this._getCactusGuards();
+    for (const g of guards) {
+      if (Math.hypot(x - g.x, y - g.y) <= g.r + 16) {
+        this._triggerCactusStun(g.x, g.y);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _triggerCactusStun(cx, cy) {
+    this.swingCooldown = 0.55;
+    this.stunTimer = 0.55;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.shakeTime = 0.22;
+    this.shakeMag = 10;
+    if (navigator.vibrate) navigator.vibrate([20, 20, 20]);
+    this.audio.playCactusBonk();
+    this.particles.spawnHitBurst(cx, cy, ['#2B9348', '#FFF3B0', '#FF3E8A'], 12, false);
+    this.particles.spawnPopText(cx, cy - 28, '🌵 OUCH! STUNNED!', '#FF595E', 1.15);
+  }
+
   _handleTapAt(x, y, power) {
     // 1. Check candies or surprise toys first!
     const collected = this._collectAt(x, y, this.mode === 'little' ? 48 : 38);
@@ -598,23 +669,30 @@ class PinataPartyGame {
 
     // 2. If piñata is hanging, try to whack it!
     if (this.phase === 'hanging') {
-      const def = PINATA_DEFS[this.pinataId];
+      const def = PINATA_DEFS[this.pinataId] || PINATA_DEFS.donkey;
       const hitRadius = def.hitRadius * this.pinataScale;
       const dist = Math.hypot(x - this.pinataPos.x, y - this.pinataPos.y);
 
       if (this.mode === 'little') {
-        // Toddler-friendly magic: tapping anywhere above the bottom dock whacks joyfully!
+        // Toddler-friendly magic: multi-touch & tapping anywhere whacks joyfully!
         if (y < this.floorY + 10) {
           const dirX = x < this.pinataPos.x ? 1 : -1;
           this.whackPinata(this.pinataPos.x + (x - this.pinataPos.x) * 0.28, this.pinataPos.y + (y - this.pinataPos.y) * 0.28, dirX, 1.05, false);
         }
       } else {
-        // Challenge mode: aim at the swinging piñata!
-        if (dist <= hitRadius * 1.25) {
+        // Challenge mode: 1 bat swing at a time (blocks 10-finger mash cheese!)
+        if (this.swingCooldown > 0) return;
+
+        // Check spiky orbiting cactus guards first!
+        if (this._checkCactusHit(x, y)) return;
+
+        // Aim at the swinging piñata!
+        if (dist <= hitRadius * 1.15) {
           const dirX = x < this.pinataPos.x ? 1 : -1;
           this.whackPinata(x, y, dirX, power, false);
         } else {
           // Whiffed swing! Still animates the bat & plays whoosh so it feels tactile!
+          this.swingCooldown = 0.22;
           const side = x < this.width * 0.5 ? -1 : 1;
           this._spawnBatSwing(x, y, side);
           this.audio.playWhoosh(0.65);
@@ -640,12 +718,18 @@ class PinataPartyGame {
   whackPinata(hitX, hitY, dirX, power = 1, isFastSwipe = false) {
     if (this.phase !== 'hanging') return;
 
+    // Single-bat swing cooldown in Challenge Mode prevents multi-finger mash cheesing!
+    if (this.mode === 'challenge') {
+      if (this.swingCooldown > 0) return;
+      this.swingCooldown = this.feverActiveTimer > 0 ? 0.15 : 0.25;
+    }
+
     if (!this.roundStartTime) {
       this.roundStartTime = performance.now();
     }
     this.hasWhackedOnce = true;
 
-    const def = PINATA_DEFS[this.pinataId];
+    const def = PINATA_DEFS[this.pinataId] || PINATA_DEFS.donkey;
     const side = dirX >= 0 ? -1 : 1;
     this._spawnBatSwing(hitX, hitY, side);
 
@@ -657,7 +741,7 @@ class PinataPartyGame {
       const bx = this.pinataPos.x + (this.bullseye.x * cos - this.bullseye.y * sin) * this.pinataScale;
       const by = this.pinataPos.y + (this.bullseye.x * sin + this.bullseye.y * cos) * this.pinataScale;
       const dBull = Math.hypot(hitX - bx, hitY - by);
-      if (dBull <= (this.bullseye.radius + 20) * this.pinataScale) {
+      if (dBull <= (this.bullseye.radius + 18) * this.pinataScale) {
         hitBullseye = true;
       }
     }
@@ -668,14 +752,16 @@ class PinataPartyGame {
     // Combo tracking
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    this.comboTimer = this.mode === 'little' ? 3.5 : 2.1;
+    this.comboTimer = this.mode === 'little' ? 3.5 : 2.0;
 
-    // Damage calculation
+    // Damage calculation (Challenge rewards precision Star Crits & Fast Swipes over lazy taps!)
     let dmg = 10 * power;
     if (this.mode === 'challenge') {
-      if (hitBullseye) dmg *= 1.85;
-      if (isFastSwipe) dmg *= 1.45;
-      if (isFever) dmg *= 1.8;
+      dmg = isFastSwipe ? (18 * Math.min(1.65, power)) : 11;
+      if (hitBullseye) dmg += isFastSwipe ? 22 : 25;
+      if (isFever) dmg *= 1.75;
+      // Reverse cactus orbit on a juicy Star Crit!
+      if (hitBullseye) this.cactusDir *= -1;
     } else {
       dmg = 10 + Math.random() * 2.5;
     }
@@ -883,6 +969,13 @@ class PinataPartyGame {
       }
     }
 
+    const clearedLevel = this.challengeLevel;
+    this.challengeLevel = clearedLevel + 1;
+    this.save.challengeLevel = this.challengeLevel;
+    if (this.challengeLevel > (this.save.bestLevel || 1)) {
+      this.save.bestLevel = this.challengeLevel;
+    }
+
     // Time speed bonus!
     const speedBonus = Math.max(0, Math.round((20 - this.bustTime) * 60));
     this.roundScore += speedBonus;
@@ -902,12 +995,20 @@ class PinataPartyGame {
     this._syncToyboxBadge();
 
     // Populate Summary Modal
-    this.el.summaryTag.textContent = isNewBest ? '🏆 NEW HIGH SCORE!' : '🎉 FIESTA COMPLETE!';
+    this.el.summaryTag.textContent = isNewBest
+      ? `🏆 LEVEL ${clearedLevel} CLEARED · NEW HIGH SCORE!`
+      : `🏆 LEVEL ${clearedLevel} CLEARED!`;
+    this.el.summaryHeading.textContent = this.challengeLevel === 2
+      ? 'Watch Out: Cactus Guard Next!'
+      : this.challengeLevel === 4
+        ? 'Double Cactus Boss Next!'
+        : '¡OLÉ! PIÑATA BUSTED!';
     this.el.sumScore.textContent = this.roundScore.toLocaleString();
     this.el.sumTime.textContent = `${this.bustTime.toFixed(1)}s`;
     this.el.sumCombo.textContent = `x${Math.max(1, this.maxCombo)}`;
     this.el.sumCandies.textContent = String(this.roundCandies);
-    this.el.sumBestLine.textContent = `Best Score: ${this.save.bestScore.toLocaleString()} · Fastest Bust: ${this.save.bestTime}s · Piñatas Busted: ${this.save.totalBusted}`;
+    this.el.sumBestLine.textContent = `Best Score: ${this.save.bestScore.toLocaleString()} · Highest Level: LV ${this.save.bestLevel} · Fastest: ${this.save.bestTime}s`;
+    this.el.btnPlayAgain.textContent = `🔥 Next Level (LV ${this.challengeLevel}) →`;
 
     if (this.roundToy) {
       this.el.summaryToyReveal.classList.remove('hidden');
@@ -980,6 +1081,7 @@ class PinataPartyGame {
     this.el.btnModeChallenge.classList.toggle('active', !isLittle);
     this.el.btnModeChallenge.setAttribute('aria-pressed', String(!isLittle));
 
+    this.el.statLevelWrap.classList.toggle('hidden', isLittle);
     this.el.statScoreWrap.classList.toggle('hidden', isLittle);
     this.el.statTimerWrap.classList.toggle('hidden', isLittle);
     this.el.feverTrack.classList.toggle('hidden', isLittle);
@@ -1017,13 +1119,15 @@ class PinataPartyGame {
     const showMeter = this.started && this.phase === 'hanging';
     this.el.meterBar.classList.toggle('hidden', !showMeter);
 
+    const def = PINATA_DEFS[this.pinataId] || PINATA_DEFS.donkey;
     const pct = Math.max(0, Math.min(100, (this.hp / this.maxHp) * 100));
     this.el.hpFill.style.width = `${pct}%`;
     this.el.hpLabel.textContent = this.mode === 'little'
       ? (pct > 55 ? 'Keep Whacking! 🎈' : pct > 22 ? 'Almost Cracked! ✨' : 'About to POP! 🎉')
-      : `${Math.ceil(pct)}% · ${PINATA_DEFS[this.pinataId].name}`;
+      : `LV ${this.challengeLevel} · ${Math.ceil(pct)}% · ${def.name}`;
 
     this.el.feverFill.style.width = `${Math.min(100, this.feverCharge)}%`;
+    this.el.statLevel.textContent = `LV ${this.challengeLevel}`;
     this.el.statCandies.textContent = String(this.mode === 'little' ? (this.save.totalCandies || 0) : this.roundCandies);
     this.el.statScore.textContent = this.roundScore.toLocaleString();
   }
@@ -1089,6 +1193,8 @@ class PinataPartyGame {
 
     // Update timers
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
+    if (this.swingCooldown > 0) this.swingCooldown = Math.max(0, this.swingCooldown - dt);
+    if (this.stunTimer > 0) this.stunTimer = Math.max(0, this.stunTimer - dt);
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
@@ -1137,9 +1243,20 @@ class PinataPartyGame {
       }
     }
 
-    // Update Pendulum Piñata
+    // Update Pendulum Piñata + Challenge Mode Party Rope-Tug & Cactus Orbit!
     this.pendulum.update(dt, tiltX, damageRatio, beatPulse);
-    const totalRope = this.ropeLen + this.pendulum.stretch;
+    if (this.mode === 'challenge' && this.phase === 'hanging' && this.started) {
+      const lv = this.challengeLevel;
+      const bobSpeed = 1.9 + Math.min(2.6, (lv - 1) * 0.42) + damageRatio * 0.9;
+      const bobAmp = Math.min(46, 16 + (lv - 1) * 8 + damageRatio * 14);
+      this.ropeBobOffset = Math.sin(time * bobSpeed) * bobAmp;
+      const orbitSpeed = (1.55 + Math.min(2.2, (lv - 2) * 0.45)) * this.cactusDir;
+      this.cactusAngle += orbitSpeed * dt;
+    } else {
+      this.ropeBobOffset *= 0.9;
+    }
+
+    const totalRope = this.ropeLen + this.pendulum.stretch + this.ropeBobOffset;
     this.pinataPos.x = this.anchorX + Math.sin(this.pendulum.angle) * totalRope;
     this.pinataPos.y = this.anchorY + Math.cos(this.pendulum.angle) * totalRope;
 
@@ -1178,9 +1295,14 @@ class PinataPartyGame {
     // 3. Courtyard Ground Shadow & Terrace Floor
     this._drawCourtyardFloor(ctx);
 
-    // 4. Hanging Rope & Piñata (if intact)
+    // 4. Hanging Rope & Piñata (if intact) + Orbiting Cactus Guards (Challenge LV 2+)
     if (this.phase === 'hanging') {
       this._drawHangingPinata(ctx, time);
+      const guards = this._getCactusGuards();
+      const disabled = this.feverActiveTimer > 0;
+      for (const g of guards) {
+        drawCactusGuard(ctx, g.x, g.y, g.r, time, disabled);
+      }
     }
 
     // 5. Challenge Mode Candy Frenzy Basket
@@ -1679,7 +1801,9 @@ class PinataPartyGame {
     const hintY = Math.min(this.floorY - 36, this.pinataPos.y + 125 * this.pinataScale + bounce);
     const label = this.mode === 'little'
       ? '👆 Tap or Shake to Whack!'
-      : '⚡ Swipe Fast, Tap Star, or Shake!';
+      : (this.challengeLevel >= 2
+          ? '⚡ Swipe ⭐ Star & Dodge 🌵 Cacti!'
+          : '⚡ Swipe Fast or Hit ⭐ Star!');
 
     ctx.save();
     ctx.font = '700 18px Fredoka, system-ui, sans-serif';
